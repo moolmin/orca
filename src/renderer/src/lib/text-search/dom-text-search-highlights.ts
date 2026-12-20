@@ -116,6 +116,8 @@ export function createDomTextSearchHighlights(
 }
 
 export type DomTextSearchScope = {
+  /** Join consecutive text nodes within the same non-inline element. */
+  joinInlineText?: boolean
   /** Text under an element this rejects is never searched. */
   rejectElement?: (element: HTMLElement) => boolean
   /** Selector for elements whose text matches as one string (e.g. highlighted code split into spans). */
@@ -123,6 +125,57 @@ export type DomTextSearchScope = {
   matchOptions?: TextMatchOptions
   /** Move previous ranges rather than allocating: live Ranges slow DOM writes until collection, which per-frame search outpaces. */
   reuse?: Range[]
+}
+
+const inlineTextTags = new Set([
+  'A',
+  'ABBR',
+  'B',
+  'BDI',
+  'BDO',
+  'CITE',
+  'CODE',
+  'DEL',
+  'DFN',
+  'EM',
+  'I',
+  'INS',
+  'KBD',
+  'MARK',
+  'Q',
+  'S',
+  'SAMP',
+  'SMALL',
+  'SPAN',
+  'STRONG',
+  'SUB',
+  'SUP',
+  'U',
+  'VAR'
+])
+
+function getInlineTextGroup(node: Text): Element | null {
+  let element = node.parentElement
+  while (element && inlineTextTags.has(element.tagName)) {
+    element = element.parentElement
+  }
+  return element
+}
+
+function followsLineBreak(node: Text, group: Element): boolean {
+  let current: Node = node
+  while (current !== group) {
+    const previous = current.previousSibling
+    if (previous) {
+      return previous.nodeName === 'BR'
+    }
+    const parent = current.parentNode
+    if (!parent) {
+      return false
+    }
+    current = parent
+  }
+  return false
 }
 
 function appendTextSearchRanges(
@@ -160,7 +213,7 @@ export function findDomTextSearchRanges(
   if (!query || isTextSearchQueryTooLarge(query)) {
     return ranges
   }
-  const { rejectElement, joinedTextSelector } = scope
+  const { rejectElement, joinedTextSelector, joinInlineText } = scope
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement
@@ -169,6 +222,7 @@ export function findDomTextSearchRanges(
       }
       if (
         !node.textContent?.trim() &&
+        !joinInlineText &&
         !(joinedTextSelector && parent.closest(joinedTextSelector))
       ) {
         return NodeFilter.FILTER_REJECT
@@ -181,6 +235,23 @@ export function findDomTextSearchRanges(
   while (currentNode) {
     if (!(currentNode instanceof Text)) {
       currentNode = walker.nextNode()
+      continue
+    }
+    if (joinInlineText) {
+      const group = getInlineTextGroup(currentNode)
+      const nodes = [currentNode]
+      let next = walker.nextNode()
+      while (
+        group &&
+        next instanceof Text &&
+        getInlineTextGroup(next) === group &&
+        !followsLineBreak(next, group)
+      ) {
+        nodes.push(next)
+        next = walker.nextNode()
+      }
+      appendTextSearchRanges(nodes, query, ranges, scope)
+      currentNode = next
       continue
     }
     let joined = joinedTextSelector ? currentNode.parentElement?.closest(joinedTextSelector) : null

@@ -40,6 +40,8 @@ const DOCUMENT_ONLY_SCOPE: DomTextSearchScope = {
   joinedTextSelector: 'code'
 }
 
+const ORDINARY_SCOPE: DomTextSearchScope = { joinInlineText: true }
+
 export function clearMarkdownPreviewSearchHighlights(
   instanceId: MarkdownPreviewSearchInstance
 ): void {
@@ -55,7 +57,7 @@ export function applyMarkdownPreviewSearchHighlights(
   const ranges = findDomTextSearchRanges(
     root,
     query,
-    options.documentOnly ? DOCUMENT_ONLY_SCOPE : {}
+    options.documentOnly ? DOCUMENT_ONLY_SCOPE : ORDINARY_SCOPE
   )
   previewHighlights.setMatches(instanceId, ranges)
   return ranges
